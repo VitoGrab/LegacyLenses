@@ -132,6 +132,14 @@ public class MainActivity extends BaseActivity implements SurfaceHolder.Callback
     };
 
     private boolean         m_takingPicture;
+    private String          m_pictureDriveMode = "UNKNOWN";
+    private String          m_captureTimestamp = "";
+    private String          m_captureMode = "OTHER";
+    private String          m_captureLensType = "MANUAL";
+    private String          m_captureLensModel = "";
+    private String          m_captureFocalLength = "";
+    private String          m_captureFNumber = "";
+    private String          m_captureAccessories = "";
     private boolean         m_shutterKeyDown;
 
     private boolean         m_haveTouchscreen;
@@ -263,9 +271,11 @@ public class MainActivity extends BaseActivity implements SurfaceHolder.Callback
                 //Get some infos from "JUSTSAVED" photo
                 String filePhoto = String.valueOf(reviewInfo.photo.dirNo)+ "-"+ String.valueOf(reviewInfo.photo.fileNo);
                 if (m_takingPicture) {
-                    m_pictureID = filePhoto;
                     m_takingPicture = false; //picture was already taken so waiting for new onShutter Listener
-                    logLegacyExif();
+                    m_pictureID = filePhoto;
+                    Logger.capture(m_pictureID, m_captureTimestamp, m_captureMode,
+                            m_pictureDriveMode, m_captureLensType, m_captureLensModel,
+                            m_captureFocalLength, m_captureFNumber, m_captureAccessories);
                 }
             }
         });
@@ -1084,11 +1094,67 @@ public class MainActivity extends BaseActivity implements SurfaceHolder.Callback
     {
 
         // i: 0 = success, 1 = canceled, 2 = error
-       if (i==0) {
-           m_takingPicture = true;
+       m_takingPicture = (i == 0);
+       if (m_takingPicture) {
+           // Snapshot the UI state at shutter time; review arrives later.
+           m_pictureDriveMode = getPictureDriveMode(cameraEx);
+           m_captureMode = m_sceneMode == SceneMode.manual ? "M" :
+                   m_sceneMode == SceneMode.aperture ? "A" :
+                   m_sceneMode == SceneMode.shutter ? "S" : "OTHER";
+           m_captureTimestamp = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss").format(
+                   getDateTime().getCurrentTime().getTime());
+           m_captureAccessories = m_tvLegacySpecial.getText().toString().trim();
+           // LensInfo is null for a lens without electronic communication.
+           // Capture the native name for display only; importer preserves the
+           // camera's original native-lens EXIF fields.
+           CameraEx.LensInfo lensInfo = cameraEx.getLensInfo();
+           boolean manual = (lensInfo == null);
+           m_captureLensType = manual ? "MANUAL" : "NATIVE";
+           if (manual) {
+               m_captureLensModel = m_tvLegacyLensName.getText().toString().trim();
+           } else if (lensInfo.LensName != null && lensInfo.LensName.trim().length() > 0) {
+               m_captureLensModel = lensInfo.LensName.trim();
+           } else if (lensInfo.LensId != 0) {
+               // Last-resort identifier if firmware supplies no name.
+               m_captureLensModel = "LensID 0x" + Long.toHexString(lensInfo.LensId)
+                       .toUpperCase(java.util.Locale.US);
+           } else {
+               m_captureLensModel = "";
+           }
+           m_captureFocalLength = manual ? LLUtils.getFocalFromSV(
+                   m_tvLegacyFocal.getText().toString()).trim() : "";
+           m_captureFNumber = manual ? LLUtils.getApertureFromSV(
+                   m_tvLegacyAperture.getText().toString()).trim() : "";
        }
-        m_camera.cancelTakePicture();
+       m_camera.cancelTakePicture();
+    }
 
+    /** Store the shooting mode when the shutter fires, not when review finishes. */
+    private String getPictureDriveMode(CameraEx cameraEx)
+    {
+        try {
+            final Camera normalCamera = cameraEx.getNormalCamera();
+            final CameraEx.ParametersModifier modifier =
+                    cameraEx.createParametersModifier(normalCamera.getParameters());
+            final String mode = modifier.getDriveMode();
+            if (CameraEx.ParametersModifier.DRIVE_MODE_SINGLE.equals(mode)) {
+                return "SINGLE";
+            }
+            if (CameraEx.ParametersModifier.DRIVE_MODE_BURST.equals(mode)) {
+                final String speed = modifier.getBurstDriveSpeed();
+                if (CameraEx.ParametersModifier.BURST_DRIVE_SPEED_LOW.equals(speed)) {
+                    return "LO";
+                }
+                if (CameraEx.ParametersModifier.BURST_DRIVE_SPEED_HIGH.equals(speed)) {
+                    return "HI";
+                }
+                return "BURST";
+            }
+            return "OTHER";
+        } catch (RuntimeException e) {
+            // Metadata logging should never interrupt taking a photograph.
+            return "UNKNOWN";
+        }
     }
 
 
@@ -1126,33 +1192,6 @@ public class MainActivity extends BaseActivity implements SurfaceHolder.Callback
         final int visibility = visibile ? View.VISIBLE : View.GONE;
         m_ivDriveMode.setVisibility(visibility);
         m_ivMode.setVisibility(visibility);
-    }
-
-    private void logLegacyExif()
-    {
-        String legacyLensName = "";
-        String legacyLensAperture = "";
-        String legacyLensSpecial = "";
-        String isoRatings = "";
-        String shutterSpeed = "";
-        String legacyLensAll ="";
-        String legacyLensFocal = "";
-        Calendar calendar = getDateTime().getCurrentTime();
-        String recDate;
-
-        legacyLensName = m_tvLegacyLensName.getText().toString();
-        legacyLensAperture = m_tvLegacyAperture.getText().toString();
-        legacyLensSpecial = m_tvLegacySpecial.getText().toString();
-        legacyLensFocal = m_tvLegacyFocal.getText().toString();
-        legacyLensAll = legacyLensName + " & " +legacyLensSpecial;
-        shutterSpeed = m_tvShutter.getText().toString();
-        isoRatings = "ISO " + LLUtils.getIsoFromSV(m_tvISO.getText().toString());
-
-        recDate = new SimpleDateFormat("yyyy-MM-dd").format(calendar.getTime());
-
-        //save infos into LOG.TXT
-        Logger.exif(m_pictureID + ";" + recDate + ";" + shutterSpeed + ";" + legacyLensAperture + ";" +legacyLensFocal + ";" + isoRatings + ";" + legacyLensName + ";" + legacyLensSpecial);
-
     }
 
     @Override
