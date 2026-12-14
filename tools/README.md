@@ -66,3 +66,31 @@ The `-if` condition is a second guard against modifying images with an existing 
 - PowerShell: code review only, not executed under Windows PowerShell 5.1; verify on a copied card before relying on it.
 
 **Known limitations:** Not a general-purpose DCF scanner. The filename matcher currently supports Sony `DSC0NNNN` and `_DSCNNNN` names. It uses the first three digits of the DCIM folder name as the DCF directory number. Unusual camera folder numbering, edited EXIF with inconsistent sequence values, or mixed files from multiple cameras require manual review.
+
+
+## Interactive manual lens assignment (Linux)
+
+Use `set-lens-exif.py` when photographs were taken without LegacyLenses
+logging or an electronic adapter. Requires Python 3 and ExifTool.
+
+```bash
+python3 tools/set-lens-exif.py /path/to/photos
+python3 tools/set-lens-exif.py /path/to/photos --profiles /path/to/PROFILES.XML
+python3 tools/set-lens-exif.py /path/to/photos --dry-run
+```
+
+The default profile source is `app/src/main/assets/profiles.xml`.
+Select a lens by number, enter the actual aperture, and enter the actual
+focal length for zooms (prime focal length is automatic). Range suffixes
+such as `/3` are ignored for numeric input; intermediate values are allowed.
+An aperture outside the profile range requires explicit confirmation.
+Only ARW/JPG/JPEG with `ExifIFD:LensModel` equal to Sony's `----`
+placeholder are eligible. Existing lens names and missing tags are skipped.
+A preview and confirmation precede writes; the same guard is applied again
+during writing. The current directory is used if no directory is supplied.
+Subdirectories are skipped unless `--recursive` is given. ExifTool backups
+are retained unless `--overwrite-original` is specified; file modification
+times are preserved. No Sony MakerNotes are changed. Prime lens specifications
+are written from the profile; zoom endpoint aperture specifications and
+35 mm equivalents are not inferred. One selected focal length and aperture
+apply to all eligible files in the selected directory.
